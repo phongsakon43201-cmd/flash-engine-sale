@@ -1,0 +1,143 @@
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	_ "flashsale-go/docs"
+	deliveryHTTP "flashsale-go/internal/delivery/http"
+	awsRepo "flashsale-go/internal/repository/aws"
+	firebaseRepo "flashsale-go/internal/repository/firebase"
+	mongoRepo "flashsale-go/internal/repository/mongodb"
+	redisRepo "flashsale-go/internal/repository/redis"
+	"flashsale-go/internal/usecase"
+	"flashsale-go/pkg/config"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/redis/go-redis/v9"
+)
+
+// @title Flash Sale Engine API
+// @version 1.0
+// @description High-Concurrency Flash Sale Engine REST API Server with Redis Distributed Locks and AWS SQS Event Queue.
+// @termsOfService http://swagger.io/terms/
+
+// @contact.name Flash Sale Support Team
+// @contact.url https://github.com/phongsakontle/flash-engine-sale-
+
+// @license.name MIT
+// @license.url https://opensource.org/licenses/MIT
+
+// @host localhost:8080
+// @BasePath /api/v1
+
+// @securityDefinitions.apikey BearerAuth
+// @in header
+// @name Authorization
+// @description Type "Bearer <Firebase-JWT-Token>" to authenticate protected endpoints.
+func main() {
+	cfg := config.LoadConfig()
+	if err := cfg.Validate(); err != nil {
+		log.Fatalf("Invalid configuration: %v", err)
+	}
+
+	log.Printf("Starting %s in %s mode...", cfg.AppName, cfg.Env)
+
+	// 1. Initialize MongoDB Client
+	mongoClient, err := mongoRepo.NewMongoClient(cfg.MongoURI, cfg.MongoDBName)
+	if err != nil {
+		log.Fatalf("MongoDB initialization failed: %v", err)
+	}
+	defer func() {
+		if err := mongoClient.Client.Disconnect(context.Background()); err != nil {
+			log.Printf("MongoDB disconnect failed: %v", err)
+		}
+	}()
+
+	// 2. Initialize Redis Client
+	redisClient := redis.NewClient(&redis.Options{
+		Addr:     cfg.RedisAddr,
+		Password: cfg.RedisPassword,
+		DB:       0,
+	})
+	defer func() { _ = redisClient.Close() }()
+	if err := redisClient.Ping(context.Background()).Err(); err != nil {
+		log.Printf("Warning: Redis connection ping failed: %v. Continuing...", err)
+	}
+
+	// 3. Initialize Repositories
+	productDBRepo := mongoRepo.NewProductRepository(mongoClient.Database)
+	orderDBRepo, err := mongoRepo.NewOrderRepository(mongoClient.Database)
+	if err != nil {
+		log.Fatalf("Order repository initialization failed: %v", err)
+	}
+	cacheRepo := redisRepo.NewRedisRepository(redisClient)
+
+	sqsQueueRepo, err := awsRepo.NewSQSRepository(
+		cfg.AWSRegion,
+		cfg.AWSAccessKeyID,
+		cfg.AWSSecretAccessKey,
+		cfg.AWSEndpoint,
+		cfg.AWSSQSQueueURL,
+	)
+	if err != nil {
+		log.Fatalf("AWS SQS initialization failed: %v", err)
+	}
+
+	s3StorageRepo, err := awsRepo.NewS3Repository(
+		cfg.AWSRegion,
+		cfg.AWSAccessKeyID,
+		cfg.AWSSecretAccessKey,
+		cfg.AWSEndpoint,
+		cfg.AWSS3Bucket,
+	)
+	if err != nil {
+		log.Printf("Warning: AWS S3 initialization failed: %v", err)
+	}
+
+	authClient, err := firebaseRepo.NewAuthClient(context.Background(), cfg.FirebaseDevMode, cfg.FirebaseCredsPath)
+	if err != nil {
+		log.Fatalf("Firebase initialization failed: %v", err)
+	}
+
+	// 4. Initialize UseCases
+	authUsecase := usecase.NewAuthUsecase(authClient)
+	productUsecase := usecase.NewProductUsecase(productDBRepo, cacheRepo, s3StorageRepo)
+	orderUsecase := usecase.NewOrderUsecase(orderDBRepo, productDBRepo, cacheRepo, sqsQueueRepo)
+
+	// 5. Setup Fiber HTTP App
+	app := fiber.New(fiber.Config{
+		AppName:      cfg.AppName,
+		ReadTimeout:  10 * time.Second,
+		WriteTimeout: 10 * time.Second,
+	})
+
+	deliveryHTTP.SetupRouter(app, productUsecase, orderUsecase, authUsecase, cfg.AllowedOrigins)
+
+	// 6. Serve until startup fails or a shutdown signal is received.
+	serverErrors := make(chan error, 1)
+	go func() {
+		serverErrors <- app.Listen(":" + cfg.Port)
+	}()
+
+	log.Printf("Server successfully listening on port %s", cfg.Port)
+
+	shutdownCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	select {
+	case err := <-serverErrors:
+		log.Printf("Fiber server stopped unexpectedly: %v", err)
+		return
+	case <-shutdownCtx.Done():
+	}
+
+	log.Println("Shutting down API server gracefully...")
+	if err := app.ShutdownWithTimeout(10 * time.Second); err != nil {
+		log.Printf("API server shutdown failed: %v", err)
+	}
+	log.Println("API Server gracefully stopped.")
+}
