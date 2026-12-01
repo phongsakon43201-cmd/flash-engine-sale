@@ -75,6 +75,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     activeProductID = prod.id;
                     document.getElementById('productTitle').textContent = prod.title;
                     document.getElementById('productDesc').textContent = prod.description || 'Flash sale product';
+                    const productImage = document.getElementById('productImage');
+                    if (productImage && prod.image_url) {
+                        productImage.src = prod.image_url;
+                        productImage.alt = prod.title;
+                    }
                     logToConsole(`Loaded active Flash Sale product: ${prod.title} (ID: ${activeProductID})`, 'system');
                 } else {
                     await createDemoProduct();
@@ -98,8 +103,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     'Authorization': 'Bearer admin:dashboard'
                 },
                 body: JSON.stringify({
-                    title: 'iPhone 15 Pro Max 1TB (Titanium)',
+                    title: 'iPhone 18 Pro Max 1TB',
                     description: 'Ultra-high demand flagship smartphone Flash Sale event with atomic inventory control.',
+                    image_url: 'https://www.apple.com/newsroom/images/2026/09/apple-debuts-iphone-18-pro-and-iphone-18-pro-max/geo/Apple-iPhone-18-Pro-2up-Geo-260909_inline.jpg.large.jpg',
                     price: 66900,
                     stock: 50,
                     is_flash_sale: true,
