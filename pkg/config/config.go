@@ -19,6 +19,7 @@ type Config struct {
 	MongoDBName        string
 	RedisAddr          string
 	RedisPassword      string
+	RedisURL           string
 	AWSRegion          string
 	AWSAccessKeyID     string
 	AWSSecretAccessKey string
@@ -28,6 +29,7 @@ type Config struct {
 	FirebaseDevMode    bool
 	FirebaseCredsPath  string
 	AllowedOrigins     string
+	RunSQSWorker       bool
 }
 
 func LoadConfig() *Config {
@@ -43,21 +45,23 @@ func LoadConfig() *Config {
 		MongoDBName:        getEnv("MONGO_DB_NAME", "flashsale_db"),
 		RedisAddr:          getEnv("REDIS_ADDR", "localhost:6379"),
 		RedisPassword:      getEnv("REDIS_PASSWORD", ""),
+		RedisURL:           getEnv("REDIS_URL", ""),
 		AWSRegion:          getEnv("AWS_REGION", "us-east-1"),
-		AWSAccessKeyID:     getEnv("AWS_ACCESS_KEY_ID", "test"),
-		AWSSecretAccessKey: getEnv("AWS_SECRET_ACCESS_KEY", "test"),
-		AWSEndpoint:        getEnv("AWS_ENDPOINT", "http://127.0.0.1:4566"),
-		AWSS3Bucket:        getEnv("AWS_S3_BUCKET", "flashsale-product-images"),
-		AWSSQSQueueURL:     getEnv("AWS_SQS_QUEUE_URL", "http://127.0.0.1:4566/000000000000/flashsale-order-queue"),
+		AWSAccessKeyID:     getEnv("AWS_ACCESS_KEY_ID", ""),
+		AWSSecretAccessKey: getEnv("AWS_SECRET_ACCESS_KEY", ""),
+		AWSEndpoint:        getEnv("AWS_ENDPOINT", ""),
+		AWSS3Bucket:        getEnv("AWS_S3_BUCKET", ""),
+		AWSSQSQueueURL:     getEnv("AWS_SQS_QUEUE_URL", ""),
 		FirebaseDevMode:    getEnvBool("FIREBASE_DEV_MODE", true),
 		FirebaseCredsPath:  getEnv("FIREBASE_CREDENTIALS_PATH", ""),
 		AllowedOrigins:     getEnv("ALLOWED_ORIGINS", "http://localhost:8080"),
+		RunSQSWorker:       getEnvBool("RUN_SQS_WORKER", false),
 	}
 }
 
 func (c *Config) Validate() error {
-	if strings.TrimSpace(c.Port) == "" || strings.TrimSpace(c.MongoURI) == "" || strings.TrimSpace(c.MongoDBName) == "" || strings.TrimSpace(c.RedisAddr) == "" || strings.TrimSpace(c.AWSSQSQueueURL) == "" {
-		return errors.New("PORT, MONGO_URI, MONGO_DB_NAME, REDIS_ADDR and AWS_SQS_QUEUE_URL are required")
+	if strings.TrimSpace(c.Port) == "" || strings.TrimSpace(c.MongoURI) == "" || strings.TrimSpace(c.MongoDBName) == "" || (strings.TrimSpace(c.RedisAddr) == "" && strings.TrimSpace(c.RedisURL) == "") || strings.TrimSpace(c.AWSSQSQueueURL) == "" {
+		return errors.New("PORT, MONGO_URI, MONGO_DB_NAME, REDIS_ADDR or REDIS_URL, and AWS_SQS_QUEUE_URL are required")
 	}
 	if strings.TrimSpace(c.AllowedOrigins) == "" {
 		return errors.New("ALLOWED_ORIGINS must not be empty")
@@ -69,6 +73,15 @@ func (c *Config) Validate() error {
 		}
 		if strings.Contains(c.AllowedOrigins, "*") {
 			return errors.New("ALLOWED_ORIGINS must not be '*' in production")
+		}
+		if strings.TrimSpace(c.FirebaseCredsPath) == "" {
+			return errors.New("FIREBASE_CREDENTIALS_PATH is required in production")
+		}
+		if strings.TrimSpace(c.AWSEndpoint) != "" {
+			return errors.New("AWS_ENDPOINT must be empty in production")
+		}
+		if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(c.AWSSQSQueueURL)), "https://") {
+			return errors.New("AWS_SQS_QUEUE_URL must use HTTPS in production")
 		}
 	}
 

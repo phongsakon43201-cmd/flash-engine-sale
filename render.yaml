@@ -1,0 +1,40 @@
+services:
+  - type: web
+    name: flash-sale-demo
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: ENV
+        value: production
+      - key: APP_NAME
+        value: flashsale-demo
+      - key: RUN_SQS_WORKER
+        value: "true"
+      - key: FIREBASE_DEV_MODE
+        value: "false"
+      - key: MONGO_URI
+        sync: false
+      - key: MONGO_DB_NAME
+        value: flashsale_demo
+      - key: REDIS_URL
+        sync: false
+      - key: AWS_REGION
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: AWS_SQS_QUEUE_URL
+        sync: false
+      - key: AWS_S3_BUCKET
+        sync: false
+      - key: FIREBASE_CREDENTIALS_PATH
+        value: /etc/secrets/firebase-service-account.json
+      - key: ALLOWED_ORIGINS
+        value: https://flash-sale-demo.onrender.com

@@ -10,6 +10,7 @@ import (
 
 	_ "flashsale-go/docs"
 	deliveryHTTP "flashsale-go/internal/delivery/http"
+	"flashsale-go/internal/domain"
 	awsRepo "flashsale-go/internal/repository/aws"
 	firebaseRepo "flashsale-go/internal/repository/firebase"
 	mongoRepo "flashsale-go/internal/repository/mongodb"
@@ -59,11 +60,11 @@ func main() {
 	}()
 
 	// 2. Initialize Redis Client
-	redisClient := redis.NewClient(&redis.Options{
-		Addr:     cfg.RedisAddr,
-		Password: cfg.RedisPassword,
-		DB:       0,
-	})
+	redisOptions, err := cfg.RedisOptions()
+	if err != nil {
+		log.Fatalf("Redis configuration failed: %v", err)
+	}
+	redisClient := redis.NewClient(redisOptions)
 	defer func() { _ = redisClient.Close() }()
 	if err := redisClient.Ping(context.Background()).Err(); err != nil {
 		log.Printf("Warning: Redis connection ping failed: %v. Continuing...", err)
@@ -109,6 +110,19 @@ func main() {
 	productUsecase := usecase.NewProductUsecase(productDBRepo, cacheRepo, s3StorageRepo)
 	orderUsecase := usecase.NewOrderUsecase(orderDBRepo, productDBRepo, cacheRepo, sqsQueueRepo)
 
+	workerCtx, cancelWorker := context.WithCancel(context.Background())
+	defer cancelWorker()
+	if cfg.RunSQSWorker {
+		go func() {
+			log.Println("Starting embedded SQS worker...")
+			if err := sqsQueueRepo.ReceiveOrderEvents(workerCtx, func(event *domain.OrderEventPayload) error {
+				return orderUsecase.ProcessOrderFromQueue(workerCtx, event)
+			}); err != nil {
+				log.Printf("Embedded SQS worker stopped: %v", err)
+			}
+		}()
+	}
+
 	// 5. Setup Fiber HTTP App
 	app := fiber.New(fiber.Config{
 		AppName:      cfg.AppName,
@@ -131,11 +145,13 @@ func main() {
 	select {
 	case err := <-serverErrors:
 		log.Printf("Fiber server stopped unexpectedly: %v", err)
+		cancelWorker()
 		return
 	case <-shutdownCtx.Done():
 	}
 
 	log.Println("Shutting down API server gracefully...")
+	cancelWorker()
 	if err := app.ShutdownWithTimeout(10 * time.Second); err != nil {
 		log.Printf("API server shutdown failed: %v", err)
 	}

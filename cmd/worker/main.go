@@ -37,11 +37,11 @@ func main() {
 	}()
 
 	// 2. Initialize Redis Client
-	redisClient := redis.NewClient(&redis.Options{
-		Addr:     cfg.RedisAddr,
-		Password: cfg.RedisPassword,
-		DB:       0,
-	})
+	redisOptions, err := cfg.RedisOptions()
+	if err != nil {
+		log.Fatalf("[Worker] Redis configuration failed: %v", err)
+	}
+	redisClient := redis.NewClient(redisOptions)
 	defer func() { _ = redisClient.Close() }()
 
 	// 3. Initialize Repositories

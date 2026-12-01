@@ -33,3 +33,7 @@ WORKDIR /app
 COPY --from=builder --chown=app:app /app/worker-bin /app/worker-bin
 USER app
 CMD ["/app/worker-bin"]
+
+# Render's free web service runs the API process, which can optionally start
+# the SQS consumer in-process when RUN_SQS_WORKER=true.
+FROM api AS render
