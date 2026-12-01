@@ -76,8 +76,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     document.getElementById('productTitle').textContent = prod.title;
                     document.getElementById('productDesc').textContent = prod.description || 'Flash sale product';
                     const productImage = document.getElementById('productImage');
-                    if (productImage && prod.image_url) {
-                        productImage.src = prod.image_url;
+                    if (productImage) {
+                        // Only trust a same-origin image path for this public demo product.
+                        productImage.src = prod.image_url?.startsWith('/')
+                            ? prod.image_url
+                            : '/iphone-18-pro-max.jpg';
                         productImage.alt = prod.title;
                     }
                     logToConsole(`Loaded active Flash Sale product: ${prod.title} (ID: ${activeProductID})`, 'system');
@@ -105,7 +108,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 body: JSON.stringify({
                     title: 'iPhone 18 Pro Max 1TB',
                     description: 'Ultra-high demand flagship smartphone Flash Sale event with atomic inventory control.',
-                    image_url: 'https://www.apple.com/newsroom/images/2026/09/apple-debuts-iphone-18-pro-and-iphone-18-pro-max/geo/Apple-iPhone-18-Pro-2up-Geo-260909_inline.jpg.large.jpg',
+                    image_url: '/iphone-18-pro-max.jpg',
                     price: 66900,
                     stock: 50,
                     is_flash_sale: true,
